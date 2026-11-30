@@ -88,15 +88,45 @@ export function parseWatchtowerText(raw: string): ParsedArticle {
   const questions: Array<{ label: string; text: string }> = [];
   let current: { kind: "p"; n: number } | { kind: "q"; i: number } | null = null;
   let inReview = false;
+  let reviewHeading = "";
+  const review: string[] = [];
+  /** Die nächsten nicht leeren Zeilen nach Zeile k */
+  const ahead = (k: number, count = 2) => lines.slice(k + 1).filter(Boolean).slice(0, count);
 
-  for (const line of lines) {
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
     if (!line) continue;
     if (REVIEW_HEADER.test(line)) {
       inReview = true;
+      reviewHeading = line;
       current = null;
       continue;
     }
-    if (inReview) continue;
+    // Wiederholungskasten der Online-Bibliothek: Überschrift in Großbuchstaben nach den Absätzen,
+    // darunter Fragen mit Antwortfeld („WIE KÖNNEN WIR …, WENN ES …“ → „um … geht?“ → „Deine Antwort“)
+    if (!inReview && paragraphs.size >= 3 && !/\p{Ll}/u.test(line) && /\p{Lu}{3}/u.test(line) && !/^LIED\b/i.test(line)) {
+      const [next, after] = ahead(li);
+      if (next && !QUESTION_START.test(next) && !PARA_START.test(next) && after && ANSWER_FIELD.test(after)) {
+        inReview = true;
+        reviewHeading = line;
+        current = null;
+        continue;
+      }
+    }
+    if (inReview) {
+      if (/^LIED\b/i.test(line) || review.length >= 6) break;
+      if (ANSWER_FIELD.test(line)) continue;
+      const q = line.replace(/^[˙•·–-]\s*/, "");
+      const last = review.length - 1;
+      if (last >= 0 && !/\?\s*$/.test(review[last]) && !ANSWER_FIELD.test(lines[li - 1] ?? "")) {
+        review[last] += ` ${q}`; // Frage über mehrere Zeilen
+      } else if (/\?\s*$/.test(q) || ANSWER_FIELD.test(ahead(li, 1)[0] ?? "")) {
+        review.push(q);
+      } else if (review.length) {
+        break; // Fußnoten o. Ä. nach dem Kasten
+      }
+      continue;
+    }
     // „Deine Antwort“ beendet die Frage davor
     if (ANSWER_FIELD.test(line)) {
       if (current?.kind === "q") current = null;
@@ -158,6 +188,14 @@ export function parseWatchtowerText(raw: string): ParsedArticle {
     units.push({ number: String(n), originalText: body, question: "", scriptures: scriptureLabels(body) });
   }
   units.sort((a, b) => Number(a.number.split("-")[0]) - Number(b.number.split("-")[0]));
+
+  // Wiederholungsfragen als W1, W2 … anhängen; „WIE … WENN ES …“ + „um … geht?“ ergibt die ganze Frage
+  const heading = reviewHeading.replace(/\s+/g, " ").trim();
+  const continues = /(…|\.\.\.)$/.test(heading);
+  review.forEach((q, i) => {
+    const question = continues ? `${heading.replace(/\s*(…|\.\.\.)$/, " …")} ${q.trim()}` : q.trim();
+    units.push({ number: `W${i + 1}`, originalText: `Wiederholung: ${heading}`, question, scriptures: [] });
+  });
 
   if (!title) warnings.push("Kein Artikeltitel erkannt – bitte ergänzen.");
   if (units.length === 0) warnings.push("Keine nummerierten Absätze erkannt.");

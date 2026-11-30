@@ -137,14 +137,14 @@ describe("Wachtturm-Parser", () => {
     expect(parsed.song).toContain("LIED 100");
   });
   it("ordnet Fragen den Absätzen zu (auch Bereiche)", () => {
-    expect(parsed.paragraphs.map((p) => p.number)).toEqual(["1", "2-3"]);
+    expect(parsed.paragraphs.map((p) => p.number)).toEqual(["1", "2-3", "W1"]);
     expect(parsed.paragraphs[0].question).toBe("Warum braucht jeder Ermunterung?");
     expect(parsed.paragraphs[0].scriptures).toEqual(["Sprüche 12:25"]);
     expect(parsed.paragraphs[1].originalText).toContain("[3]");
     expect(parsed.paragraphs[1].scriptures).toEqual(["Jakobus 1:19"]);
   });
-  it("ignoriert den Wiederholungskasten", () => {
-    expect(parsed.paragraphs.some((p) => p.question.includes("gelernt"))).toBe(false);
+  it("übernimmt den Wiederholungskasten als W1, W2 …", () => {
+    expect(parsed.paragraphs.find((p) => p.number === "W1")?.question).toBe("Was hast du gelernt?");
   });
 });
 

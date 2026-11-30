@@ -1,5 +1,5 @@
 import type { Article, CommentLength, Paragraph, Settings, Workbook, WorkbookItem } from "@/lib/types";
-import { itemFullText, SECTION_TITLES } from "@/lib/types";
+import { isReviewNumber, itemFullText, SECTION_TITLES } from "@/lib/types";
 
 export const SYSTEM_PROMPT = `Du bist ein sorgfältiger Studienassistent für die persönliche Vorbereitung auf die wöchentlichen Zusammenkünfte von Jehovas Zeugen. Du arbeitest in einer inoffiziellen Studien-App und antwortest immer auf Deutsch.
 
@@ -54,16 +54,26 @@ export function workbookContext(workbook: Workbook): string {
 
 export function paragraphTask(p: Paragraph, s: Settings, allowed: string[]): string {
   const L = LENGTHS[s.commentLength];
-  return `Aufgabe: Bereite Absatz ${p.number} vor.
+  const review = isReviewNumber(p.number);
+  const head = review
+    ? `Aufgabe: Beantworte die Wiederholungsfrage ${p.number.slice(1)} vom Ende des Artikels. Grundlage ist der ganze Artikel; fasse die passenden Gedanken aus den Absätzen zusammen.
+Wiederholungsfrage: ${p.question}
+
+Erstelle drei klar unterschiedliche Antworten auf genau diese Frage:`
+    : `Aufgabe: Bereite Absatz ${p.number} vor.
 Originalfrage: ${p.question || "(keine Originalfrage – beziehe dich auf den Kerngedanken des Absatzes)"}
 
-Erstelle drei klar unterschiedliche Antworten, die sich alle auf genau diese Frage und diesen Absatz beziehen:
+Erstelle drei klar unterschiedliche Antworten, die sich alle auf genau diese Frage und diesen Absatz beziehen:`;
+  const where = review ? "im Artikel" : "im Absatz";
+  return `${head}
 - short: kurz und direkt, ${L.short}, beantwortet die Frage unmittelbar.
 - detailed: ausführlich und vertiefend, ${L.detailed}; erklärt den Gedanken hinter der Antwort und bezieht – wenn vorhanden – eine Bibelstelle aus dem Absatz ein.
 - personal: persönlich und praktisch, ${L.personal}; wie kann ich den Gedanken im Alltag anwenden, meinen Glauben stärken oder anderen helfen – gestützt auf den Absatz.
 - extra_thought: ein zusätzlicher Gedanke (1–2 Sätze), der sich aus dem Absatz ergibt.
+- scripture_answer: kurze Zusatzantwort (20–40 Wörter), die eine ${where} angeführte Bibelstelle nennt und zeigt, was sie zur Frage beiträgt. Steht ${where} keine Bibelstelle, dann "".
+- deeper: kurze Zusatzantwort (20–40 Wörter), die tiefer geht – ein Grund, ein Zusammenhang oder was der Gedanke über Jehova zeigt –, ohne die kurze Antwort zu wiederholen.
 - scriptures: die verwendeten Bibelstellen (nur aus der erlaubten Liste).
-Die drei Antworten dürfen keine bloßen Umformulierungen voneinander sein.
+Die Antworten dürfen keine bloßen Umformulierungen voneinander sein.
 
 Erlaubte Bibelstellen (aus dem Originaltext): ${allowed.length ? allowed.join("; ") : "keine"}${translationNote(s)}`;
 }

@@ -163,6 +163,9 @@ export interface Workbook {
   createdAt: string;
 }
 
+/** Wiederholungsfragen am Artikelende werden als „Absätze“ W1, W2, W3 gespeichert. */
+export const isReviewNumber = (number: string) => /^W\d+$/.test(number);
+
 export interface Paragraph {
   id: string;
   articleId: string;
@@ -229,6 +232,10 @@ export interface AnswerSet {
   detailed: string;
   personal: string;
   extraThought: string;
+  /** Kurze Zusatzantwort, die eine angeführte Bibelstelle einbezieht (Wachtturm) */
+  scriptureAnswer?: string;
+  /** Kurze Zusatzantwort, die tiefer geht (Wachtturm) */
+  deeper?: string;
   scriptures: string[];
   sourceRef: SourceRef;
   warnings: string[];

@@ -2,7 +2,7 @@ import { itemHref, paragraphHref } from "@/lib/routes";
 import type { Store } from "@/lib/data/store";
 import { checkOfficialUrl } from "@/lib/sources/domain";
 import type { Article, Paragraph, Source, SourceRef, TargetType, Week, Workbook, WorkbookItem } from "@/lib/types";
-import { itemFullText, itemQuestions } from "@/lib/types";
+import { isReviewNumber, itemFullText, itemQuestions } from "@/lib/types";
 import { SECTION_TITLES } from "@/lib/types";
 
 export const NO_SOURCE_MESSAGE = "Dazu konnte keine passende offizielle Quelle auf jw.org gefunden werden.";
@@ -60,7 +60,7 @@ export async function resolveTarget(
       article,
       paragraph,
       source: sources.find((s) => s.id === article.sourceId) ?? null,
-      label: `Absatz ${paragraph.number}`,
+      label: isReviewNumber(paragraph.number) ? `Wiederholungsfrage ${paragraph.number.slice(1)}` : `Absatz ${paragraph.number}`,
       question: paragraph.question,
       originalText: paragraph.originalText,
       href: paragraphHref(week.year, week.week, idx + 1),

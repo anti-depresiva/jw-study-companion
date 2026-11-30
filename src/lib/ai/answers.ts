@@ -3,7 +3,7 @@ import type { Store } from "@/lib/data/store";
 import { scriptureLabels } from "@/lib/scripture";
 import { assertSourceReady, buildSourceRef, NO_SOURCE_MESSAGE, type ResolvedTarget } from "@/lib/study/targets";
 import type { AnswerSet, CommentKind, ExtraComment, Settings } from "@/lib/types";
-import { itemQuestions } from "@/lib/types";
+import { isReviewNumber } from "@/lib/types";
 import { model, structured } from "./client";
 import { allowedRefs, checkGrounding, filterScriptureList } from "./grounding";
 import { articleContext, commentsTask, paragraphTask, SYSTEM_PROMPT, translationNote, workbookContext, workbookTask } from "./prompts";
@@ -15,6 +15,8 @@ const AnswerSchema = z.strictObject({
   detailed: z.string(),
   personal: z.string(),
   extra_thought: z.string(),
+  scripture_answer: z.string(),
+  deeper: z.string(),
   scriptures: z.array(z.string()),
 });
 
@@ -33,6 +35,10 @@ function contextFor(t: ResolvedTarget) {
 }
 
 function allowedFor(t: ResolvedTarget) {
+  if (t.type === "paragraph" && isReviewNumber(t.paragraph.number)) {
+    // Wiederholungsfragen beziehen sich auf den ganzen Artikel
+    return allowedRefs(...t.article.paragraphs.map((p) => `${p.question}\n${p.originalText}`), t.article.themeScripture);
+  }
   return t.type === "paragraph"
     ? allowedRefs(t.paragraph.originalText, t.paragraph.question, t.article.themeScripture)
     : allowedRefs(t.item.originalText, t.item.title, t.workbook.bibleReading);
@@ -58,21 +64,22 @@ export async function generateAnswerSet(store: Store, t: ResolvedTarget, setting
     maxTokens: 8000,
   };
   let out = await structured(base);
-  let check = checkGrounding([out.short, out.detailed, out.personal, out.extra_thought], allowed);
+  const texts = (o: typeof out) => [o.short, o.detailed, o.personal, o.extra_thought, o.scripture_answer, o.deeper];
+  let check = checkGrounding(texts(out), allowed);
   if (!check.ok) {
     // Ein Korrekturdurchgang mit konkretem Hinweis
     out = await structured({
       ...base,
       followUps: [{ role: "assistant", content: JSON.stringify(out) }, correction(check.invented)],
     });
-    check = checkGrounding([out.short, out.detailed, out.personal, out.extra_thought], allowed);
+    check = checkGrounding(texts(out), allowed);
   }
 
   const warnings: string[] = [];
   if (!out.grounded) warnings.push(`${NO_SOURCE_MESSAGE} ${out.missing}`.trim());
   if (!check.ok) warnings.push(`Nicht im Originaltext belegte Bibelstelle(n): ${check.invented.join(", ")} – bitte prüfen.`);
 
-  const scriptures = filterScriptureList([...out.scriptures, ...scriptureLabels(`${out.short}\n${out.detailed}\n${out.personal}`)], allowed);
+  const scriptures = filterScriptureList([...out.scriptures, ...scriptureLabels(`${out.short}\n${out.detailed}\n${out.personal}\n${out.scripture_answer}`)], allowed);
   const previous = await store.getAnswer(t.type, t.type === "paragraph" ? t.paragraph.id : t.item.id);
 
   return store.saveAnswer({
@@ -83,6 +90,8 @@ export async function generateAnswerSet(store: Store, t: ResolvedTarget, setting
     detailed: out.detailed.trim(),
     personal: out.personal.trim(),
     extraThought: out.extra_thought.trim(),
+    scriptureAnswer: out.scripture_answer.trim(),
+    deeper: out.deeper.trim(),
     scriptures,
     sourceRef: buildSourceRef(t, scriptures),
     warnings,
@@ -164,8 +173,8 @@ export async function generateFieldAnswers(
 ): Promise<{ answers: string[]; warnings: string[] }> {
   assertSourceReady(t);
   if (t.type !== "workbook_item") return { answers: [], warnings: [] };
-  // Gleiche Reihenfolge wie die Antwortfelder: eigene Fragen, dann Fragen des Studienmaterials
-  const questions = itemQuestions(t.item);
+  // resolveTarget liefert bereits eigene Fragen + Fragen des Studienmaterials (Reihenfolge wie die Felder)
+  const questions = t.item.questions;
   if (questions.length === 0) return { answers: [], warnings: [] };
   const allowed = allowedRefs(t.item.originalText, t.item.title, t.workbook.bibleReading, ...refs.map((r) => r.text));
   const length = settings.commentLength === "kurz" ? "15–30" : settings.commentLength === "lang" ? "35–60" : "25–45";

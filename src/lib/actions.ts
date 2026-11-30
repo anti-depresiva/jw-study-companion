@@ -772,16 +772,17 @@ export async function fillFields(t: Target, opts: { replaceAi?: boolean } = {}):
   let filled = 0;
 
   if (target.type === "paragraph") {
-    if (!target.paragraph.question || keep(0)) return 0;
-    const answer = (await store.getAnswer("paragraph", target.paragraph.id)) ?? (await generateAnswerSet(store, target, settings));
+    if (!target.paragraph.question) return 0;
+    let answer = await store.getAnswer("paragraph", target.paragraph.id);
+    // Ältere Antworten ohne Zusatzantworten (Bibelstelle, tiefer) neu erzeugen – das Feld selbst bleibt
+    if (!answer || answer.deeper === undefined || opts.replaceAi) answer = await generateAnswerSet(store, target, settings);
+    if (keep(0)) return 0;
     await store.saveField({ ...t, index: 0, text: answer.short, origin: "ai" });
     return 1;
   }
 
-  // Eigene Fragen des Programmpunkts und Fragen des Studienmaterials – gleiche Zählung wie die Felder
-  const open = itemQuestions(target.item)
-    .map((_, i) => i)
-    .filter((i) => !keep(i));
+  // resolveTarget hat die Fragen des Studienmaterials bereits angehängt – gleiche Zählung wie die Felder
+  const open = target.item.questions.map((_, i) => i).filter((i) => !keep(i));
   if (open.length === 0) return 0;
   const refs = await referenceTexts(target.item);
   let answers: string[];
@@ -836,19 +837,19 @@ async function referenceTexts(item: WorkbookItem): Promise<ReferenceText[]> {
 }
 
 /** „Alle Felder ausfüllen“ für die ganze Woche (läuft auf dem Gerät, App geöffnet lassen). */
-export async function fillWeekFields(weekId: string, onProgress?: (done: number, total: number) => void) {
+export async function fillWeekFields(weekId: string, onProgress?: (done: number, total: number) => void, part?: "mitte" | "ende") {
   await withAi();
   if (!aiEnabled()) throw new UserError("Für das Ausfüllen wird der Anthropic-API-Schlüssel benötigt (Einstellungen).");
   const [article, workbook] = await Promise.all([store.getArticle(weekId), store.getWorkbook(weekId)]);
   const targets: Target[] = [
-    ...(workbook?.items ?? [])
+    ...(part === "ende" ? [] : (workbook?.items ?? []))
       .filter((i) => itemQuestions(i).length)
       .map((i) => ({
         weekId,
         targetType: "workbook_item" as const,
         targetId: i.id,
       })),
-    ...(article?.paragraphs ?? [])
+    ...(part === "mitte" ? [] : (article?.paragraphs ?? []))
       .filter((p) => p.question)
       .map((p) => ({
         weekId,

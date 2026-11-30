@@ -19,11 +19,12 @@ import { itemHref, paragraphHref } from "@/lib/routes";
 import type { WeekData } from "@/lib/study/load";
 import type {
   AnswerField,
+  AnswerSet,
   TargetType,
   WorkbookItem,
   WorkbookSection,
 } from "@/lib/types";
-import { SECTION_TITLES } from "@/lib/types";
+import { isReviewNumber, SECTION_TITLES } from "@/lib/types";
 import { formatRange, weekRange } from "@/lib/week";
 import { cn } from "@/lib/utils";
 import { AnswerBox } from "./answer-box";
@@ -80,21 +81,73 @@ function fieldOf(
   );
 }
 
-/** Oberer Bereich: Woche laden und alle Felder ausfüllen. */
+/** Zusammenkunft unter der Woche (Arbeitsheft) oder am Wochenende (Wachtturm-Studium) */
+export type MeetingPart = "mitte" | "ende";
+
+/** Vorauswahl nach Wochentag: Montag–Donnerstag unter der Woche, sonst Wochenende. */
+export function defaultMeetingPart(date = new Date()): MeetingPart {
+  const day = date.getDay(); // 0 = Sonntag
+  return day >= 1 && day <= 4 ? "mitte" : "ende";
+}
+
+/** Umschalter zwischen den beiden Zusammenkünften. */
+export function MeetingTabs({
+  part,
+  onChange,
+}: {
+  part: MeetingPart;
+  onChange: (p: MeetingPart) => void;
+}) {
+  return (
+    <div
+      className="mb-4 grid grid-cols-2 gap-1 rounded-xl border bg-surface p-1"
+      role="tablist"
+      aria-label="Zusammenkunft"
+    >
+      {(
+        [
+          ["mitte", "Unter der Woche"],
+          ["ende", "Wochenende"],
+        ] as const
+      ).map(([p, label]) => (
+        <button
+          key={p}
+          type="button"
+          role="tab"
+          aria-selected={part === p}
+          onClick={() => onChange(p)}
+          className={cn(
+            "h-10 rounded-lg text-sm transition-colors",
+            part === p
+              ? "bg-card font-semibold text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Oberer Bereich: Woche laden und die Felder der gewählten Zusammenkunft ausfüllen. */
 export function MeetingToolbar({
   year,
   week,
   data,
   aiEnabled,
+  part,
 }: {
   year: number;
   week: number;
   data: WeekData;
   aiEnabled: boolean;
+  part: MeetingPart;
 }) {
   const [busy, setBusy] = useState<null | "load" | "fill">(null);
   const [step, setStep] = useState("");
   const hasContent = Boolean(data.workbook || data.article);
+  const partContent = Boolean(part === "mitte" ? data.workbook : data.article);
 
   async function load() {
     if (
@@ -131,11 +184,18 @@ export function MeetingToolbar({
     if (!data.week) return;
     setBusy("fill");
     try {
-      const res = await actions.fillWeekFields(data.week.id, (d, t) =>
-        setStep(`${d} von ${t} Abschnitten ausgefüllt …`),
+      const res = await actions.fillWeekFields(
+        data.week.id,
+        (d, t) => setStep(`${d} von ${t} Abschnitten ausgefüllt …`),
+        part,
       );
       if (res.errors.length) toast.error(res.errors[0], { duration: 9000 });
-      else toast.success("Alle Felder ausgefüllt.");
+      else
+        toast.success(
+          part === "mitte"
+            ? "Felder für unter der Woche ausgefüllt."
+            : "Felder für das Wochenende ausgefüllt.",
+        );
     } catch (err) {
       toast.error(friendlyError(err));
     } finally {
@@ -164,7 +224,7 @@ export function MeetingToolbar({
         </Button>
         <Button
           onClick={fill}
-          disabled={busy !== null || !aiEnabled || !hasContent}
+          disabled={busy !== null || !aiEnabled || !partContent}
           className="h-11"
         >
           {busy === "fill" ? (
@@ -172,7 +232,7 @@ export function MeetingToolbar({
           ) : (
             <Sparkles />
           )}
-          Alle Felder ausfüllen
+          {part === "mitte" ? "Arbeitsheft ausfüllen" : "Wachtturm ausfüllen"}
         </Button>
       </div>
       {step && (
@@ -297,13 +357,16 @@ export function MeetingSheet({
   data,
   year,
   week,
+  part,
 }: {
   data: WeekData;
   year: number;
   week: number;
+  part: MeetingPart;
 }) {
   const r = weekRange(year, week);
-  const { workbook, article } = data;
+  const workbook = part === "mitte" ? data.workbook : null;
+  const article = part === "ende" ? data.article : null;
 
   if (!data.week) {
     return (
@@ -372,7 +435,7 @@ export function MeetingSheet({
         )}
 
         {article && (
-          <section className={cn("pt-5", workbook && "mt-4 border-t")}>
+          <section className="pt-5">
             <div className="flex items-center gap-2">
               <span className="h-5 w-1 rounded-full bg-brand-mid" aria-hidden />
               <h2 className="eyebrow text-[0.8rem] text-brand-mid">
@@ -387,12 +450,16 @@ export function MeetingSheet({
             )}
             <div className="mt-3 divide-y">
               {article.paragraphs.map((p, i) => {
+                if (isReviewNumber(p.number)) return null;
                 const f = fieldOf(data.fields, "paragraph", p.id, 0);
                 const target = {
                   weekId: data.week!.id,
                   targetType: "paragraph" as const,
                   targetId: p.id,
                 };
+                const answer = data.answers.find(
+                  (a) => a.targetType === "paragraph" && a.targetId === p.id,
+                );
                 return (
                   <div
                     key={p.id}
@@ -420,6 +487,7 @@ export function MeetingSheet({
                           initial={f?.text ?? ""}
                           origin={f?.origin ?? null}
                         />
+                        <ExtraAnswers answer={answer} />
                       </>
                     )}
                     <p className="reading-sm text-muted-foreground">
@@ -435,18 +503,104 @@ export function MeetingSheet({
                 );
               })}
             </div>
+            <ReviewBlock article={article} data={data} year={year} week={week} />
           </section>
         )}
 
         {!workbook && !article && (
           <div className="py-10 text-center text-sm text-muted-foreground">
             <PencilLine className="mx-auto mb-2 size-6" />
-            Für diese Woche sind noch keine Inhalte vorhanden. Lade sie oben von
-            wol.jw.org.
+            {part === "mitte"
+              ? "Das Arbeitsheft-Programm dieser Woche ist noch nicht geladen."
+              : "Das Wachtturm-Studium dieser Woche ist noch nicht geladen."}{" "}
+            Lade die Woche oben von wol.jw.org.
           </div>
         )}
       </div>
     </HighlightScope>
+  );
+}
+
+/** Kurze Zusatzantworten unter dem Wachtturm-Feld: mit Bibelstelle und tiefer gehend. */
+function ExtraAnswers({ answer }: { answer: AnswerSet | undefined }) {
+  const extras = [
+    ["Mit Bibelstelle", answer?.scriptureAnswer],
+    ["Tiefer gehend", answer?.deeper],
+  ].filter((x): x is [string, string] => Boolean(x[1]?.trim()));
+  if (!extras.length) return null;
+  return (
+    <div className="mb-3 space-y-1.5">
+      {extras.map(([label, text]) => (
+        <div
+          key={label}
+          className="rounded-md border-l-2 border-brand-mid/60 bg-surface px-3 py-2"
+        >
+          <p className="text-[0.7rem] font-semibold tracking-wide text-brand-mid uppercase">
+            {label}
+          </p>
+          <p className="reading-sm">{text}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Wiederholungskasten am Ende des Artikels: Überschrift, darunter je Frage ein Antwortfeld. */
+function ReviewBlock({
+  article,
+  data,
+  year,
+  week,
+}: {
+  article: NonNullable<WeekData["article"]>;
+  data: WeekData;
+  year: number;
+  week: number;
+}) {
+  const review = article.paragraphs
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => isReviewNumber(p.number));
+  if (!review.length) return null;
+  const heading = review[0].p.originalText.replace(/^Wiederholung:\s*/, "");
+  const continues = /…$/.test(heading);
+  return (
+    <div id="wiederholung" className="mt-2 rounded-xl border bg-surface px-3 py-3 sm:px-4">
+      <p className="eyebrow text-[0.75rem] text-brand-mid">Wiederholung</p>
+      <p className="mt-1 font-semibold">{heading}</p>
+      <div className="mt-1 divide-y">
+        {review.map(({ p, i }) => {
+          const f = fieldOf(data.fields, "paragraph", p.id, 0);
+          const answer = data.answers.find(
+            (a) => a.targetType === "paragraph" && a.targetId === p.id,
+          );
+          // „WIE … WENN ES … um … geht?“ → nur den Teil nach der Überschrift zeigen
+          const shown = continues && p.question.startsWith(heading)
+            ? p.question.slice(heading.length).trim()
+            : p.question;
+          return (
+            <div key={p.id} className="py-3">
+              <p className="font-semibold">
+                <MarkedText block={`wtr:${p.number}`} text={`• ${shown}`} />
+                <Link
+                  href={paragraphHref(year, week, i + 1)}
+                  aria-label={`Wiederholungsfrage ${p.number.slice(1)}: Antwortvarianten und Notiz`}
+                  className="ml-1 inline-flex align-middle text-brand-mid"
+                >
+                  <ChevronRight className="size-4" />
+                </Link>
+              </p>
+              <AnswerBox
+                target={{ weekId: data.week!.id, targetType: "paragraph", targetId: p.id }}
+                index={0}
+                initial={f?.text ?? ""}
+                origin={f?.origin ?? null}
+              />
+              <ExtraAnswers answer={answer} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
