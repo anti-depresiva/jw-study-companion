@@ -533,7 +533,7 @@ function ExtraAnswers({ answer }: { answer: AnswerSet | undefined }) {
       {extras.map(([label, text]) => (
         <div
           key={label}
-          className="rounded-md border-l-2 border-brand-mid/60 bg-surface px-3 py-2"
+          className="rounded-md border bg-surface px-3 py-2"
         >
           <p className="text-[0.7rem] font-semibold tracking-wide text-brand-mid uppercase">
             {label}
