@@ -3,7 +3,7 @@ import type { Store } from "@/lib/data/store";
 import { scriptureLabels } from "@/lib/scripture";
 import { assertSourceReady, buildSourceRef, NO_SOURCE_MESSAGE, type ResolvedTarget } from "@/lib/study/targets";
 import type { AnswerSet, CommentKind, ExtraComment, FieldExtra, Settings } from "@/lib/types";
-import { isReviewNumber } from "@/lib/types";
+import { isReviewNumber, materialParagraphAt } from "@/lib/types";
 import { model, structured } from "./client";
 import { allowedRefs, checkGrounding, filterScriptureList } from "./grounding";
 import { articleContext, commentsTask, paragraphTask, SYSTEM_PROMPT, translationNote, workbookContext, workbookTask } from "./prompts";
@@ -17,6 +17,7 @@ const AnswerSchema = z.strictObject({
   extra_thought: z.string(),
   scripture_answer: z.string(),
   deeper: z.string(),
+  key_phrases: z.array(z.string()),
   scriptures: z.array(z.string()),
 });
 
@@ -92,6 +93,7 @@ export async function generateAnswerSet(store: Store, t: ResolvedTarget, setting
     extraThought: out.extra_thought.trim(),
     scriptureAnswer: out.scripture_answer.trim(),
     deeper: out.deeper.trim(),
+    keyPhrases: out.key_phrases.map((k) => k.trim()).filter(Boolean),
     scriptures,
     sourceRef: buildSourceRef(t, scriptures),
     warnings,
@@ -160,6 +162,7 @@ const FieldsSchema = z.strictObject({
       answer: z.string(),
       scripture_answer: z.string(),
       deeper: z.string(),
+      key_phrases: z.array(z.string()),
       more: z.array(
         z.strictObject({
           kind: z.enum(["bibellesen", "verweis", "jehova", "dienst", "anwendung"]),
@@ -186,12 +189,18 @@ export async function generateFieldAnswers(
   t: ResolvedTarget,
   settings: Settings,
   refs: ReferenceText[] = [],
-): Promise<{ answers: string[]; extras: FieldExtra[][]; warnings: string[] }> {
+): Promise<{ answers: string[]; extras: FieldExtra[][]; phrases: string[][]; warnings: string[] }> {
   assertSourceReady(t);
-  if (t.type !== "workbook_item") return { answers: [], extras: [], warnings: [] };
+  const none = { answers: [], extras: [], phrases: [], warnings: [] };
+  if (t.type !== "workbook_item") return none;
   // resolveTarget liefert bereits eigene Fragen + Fragen des Studienmaterials (Reihenfolge wie die Felder)
   const questions = t.item.questions;
-  if (questions.length === 0) return { answers: [], extras: [], warnings: [] };
+  if (questions.length === 0) return none;
+  const material = t.item.material;
+  const questionLines = questions.map((q, i) => {
+    const para = materialParagraphAt(material, questions.length, i);
+    return `${i}: ${q}${para ? ` [Studienmaterial, Absatz ${para.p.number || para.j + 1}]` : ""}`;
+  });
   const treasures = t.item.section === "schaetze";
   const allowed = allowedRefs(t.item.originalText, t.item.title, t.workbook.bibleReading, ...refs.map((r) => r.text));
   const length = settings.commentLength === "kurz" ? "15–30" : settings.commentLength === "lang" ? "35–60" : "25–45";
@@ -204,7 +213,7 @@ export async function generateFieldAnswers(
     system: SYSTEM_PROMPT,
     context: contextFor(t) + refContext,
     prompt: `Aufgabe: Beantworte für den Programmpunkt ${t.item.position} „${t.item.title}“ jede der folgenden Fragen einzeln – so, wie man sie bei der Zusammenkunft kurz kommentieren würde (${length} Wörter, natürlich formuliert).
-${questions.map((q, i) => `${i}: ${q}`).join("\n")}
+${questionLines.join("\n")}
 
 Regeln:
 - Grundlage sind das Studienmaterial (Programmpunkt und ggf. „Studienmaterial“ mit Kapiteltext) und die VERWEISE. Verweist eine Frage auf eine Stelle (z. B. „it ‚Jephtha‘ Abs. 6“, „th Lektion 2“), nutze vor allem den Text dieses Verweises.
@@ -216,6 +225,7 @@ Regeln:
 Zusätzlich je Frage (alles kurz, 15–35 Wörter, keine Wiederholung der Antwort):
 - scripture_answer: Zusatzantwort, die eine im Programmpunkt oder in den VERWEISEN angeführte Bibelstelle nennt und zeigt, was sie zur Frage beiträgt; gibt es keine, dann "".
 - deeper: Zusatzantwort, die tiefer geht – ein Grund, ein Zusammenhang oder was der Gedanke über Jehova zeigt.
+- key_phrases: nur bei Fragen mit [Studienmaterial, Absatz N]: 2–4 Stellen aus genau diesem Absatz, in denen die Antwort steht – jeweils 2–8 Wörter, buchstabengetreu kopiert (nichts umformulieren). Sonst [].
 - more: ${
       treasures
         ? `etwa 5 weitere, klar unterschiedliche Antworten (Teil „Schätze aus Gottes Wort“), je mit kind:
@@ -245,7 +255,8 @@ Zusätzlich je Frage (alles kurz, 15–35 Wörter, keine Wiederholung der Antwor
         ].filter((x) => x.text)
       : [],
   );
+  const phrases = found.map((a) => (a?.key_phrases ?? []).map((k) => k.trim()).filter(Boolean));
   const check = checkGrounding([...answers, ...extras.flat().map((x) => x.text)], allowed);
   const warnings = check.ok ? [] : [`Nicht im Originaltext belegte Bibelstelle(n): ${check.invented.join(", ")} – bitte prüfen.`];
-  return { answers, extras, warnings };
+  return { answers, extras, phrases, warnings };
 }

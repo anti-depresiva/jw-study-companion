@@ -136,6 +136,16 @@ export function itemFullText(item: Pick<WorkbookItem, "originalText" | "material
   return `${item.originalText}\n\nStudienmaterial: ${m.title}\n\n${body}`;
 }
 
+/**
+ * Absatz des Studienmaterials zur Frage mit Index i, sonst null.
+ * total = Anzahl aller Fragen (eigene + Studienmaterial), Zählung wie die Antwortfelder.
+ */
+export function materialParagraphAt(material: StudyMaterial | null | undefined, total: number, i: number) {
+  const paras = (material?.paragraphs ?? []).map((p, j) => ({ p, j })).filter((x) => x.p.question.trim());
+  const own = total - paras.length;
+  return i >= own ? (paras[i - own] ?? null) : null;
+}
+
 export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "purple" | "orange";
 
 /** Textmarker-Markierung in einem Textblock der Wochenseite. */
@@ -149,6 +159,8 @@ export interface Highlight {
   /** Markierter Text – zur Kontrolle, falls sich der Text ändert */
   text: string;
   color: HighlightColor;
+  /** Automatisch gesetzt: Stelle im Absatz, an der die kurze Antwort steht */
+  auto?: boolean;
   createdAt: string;
 }
 
@@ -236,6 +248,8 @@ export interface AnswerSet {
   scriptureAnswer?: string;
   /** Kurze Zusatzantwort, die tiefer geht (Wachtturm) */
   deeper?: string;
+  /** Wörtliche Stellen im Absatz, in denen die kurze Antwort steht (werden markiert) */
+  keyPhrases?: string[];
   scriptures: string[];
   sourceRef: SourceRef;
   warnings: string[];
@@ -297,6 +311,8 @@ export interface AnswerField {
   origin: "ai" | "user";
   /** Kurze Zusatzantworten zur Frage (Arbeitsheft): mit Bibelstelle, tiefer gehend, weitere */
   extras?: FieldExtra[];
+  /** Wörtliche Stellen im Absatz des Studienmaterials, in denen die Antwort steht */
+  keyPhrases?: string[];
   updatedAt: string;
 }
 

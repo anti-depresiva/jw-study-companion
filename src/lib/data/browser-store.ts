@@ -362,8 +362,10 @@ export class BrowserStore implements Store {
     return write((db) => {
       const same = (f: AnswerField) => f.targetType === field.targetType && f.targetId === field.targetId && f.index === field.index;
       // Zusatzantworten bleiben erhalten, wenn nur der Text geändert wird
-      const saved: AnswerField = { ...field, extras: field.extras ?? db.fields.find(same)?.extras, updatedAt: now() };
+      const old = db.fields.find(same);
+      const saved: AnswerField = { ...field, extras: field.extras ?? old?.extras, keyPhrases: field.keyPhrases ?? old?.keyPhrases, updatedAt: now() };
       if (!saved.extras) delete saved.extras;
+      if (!saved.keyPhrases) delete saved.keyPhrases;
       db.fields = db.fields.filter((f) => !same(f));
       if (field.text.trim() || saved.extras?.length) db.fields.push(saved);
       return saved;

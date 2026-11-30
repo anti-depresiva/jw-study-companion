@@ -29,7 +29,8 @@ import { checkOfficialUrl } from "@/lib/sources/domain";
 import { checkWeek, isPreparing, prepareWeekAnswers } from "@/lib/study/prepare";
 import { resolveTarget } from "@/lib/study/targets";
 import type { AnswerSet, Favorite, Highlight, RefLink, Settings, SourceKind, StudyMaterial, TargetType, Variant, WorkbookItem } from "@/lib/types";
-import { itemQuestions } from "@/lib/types";
+import { isReviewNumber, itemQuestions, materialParagraphAt } from "@/lib/types";
+import { findPhrase } from "@/lib/study/phrases";
 import { currentWeek, formatRange, weekRange } from "@/lib/week";
 import { describeWeeks, splitWatchtowerArticles, splitWorkbookWeeks } from "@/lib/import/split";
 import { notifyChange } from "@/lib/client/use-data";
@@ -778,8 +779,12 @@ export async function fillFields(t: Target, opts: { replaceAi?: boolean } = {}):
   if (target.type === "paragraph") {
     if (!target.paragraph.question) return 0;
     let answer = await store.getAnswer("paragraph", target.paragraph.id);
-    // Ältere Antworten ohne Zusatzantworten (Bibelstelle, tiefer) neu erzeugen – das Feld selbst bleibt
-    if (!answer || answer.deeper === undefined || opts.replaceAi) answer = await generateAnswerSet(store, target, settings);
+    const review = isReviewNumber(target.paragraph.number);
+    // Ältere Antworten ohne Zusatzantworten bzw. Antwortstellen neu erzeugen – das Feld selbst bleibt
+    if (!answer || answer.deeper === undefined || (!review && answer.keyPhrases === undefined) || opts.replaceAi) {
+      answer = await generateAnswerSet(store, target, settings);
+      if (!review) await markAnswerPhrases(t.weekId, `wt:${target.paragraph.number}`, target.paragraph.originalText, answer.keyPhrases ?? []);
+    }
     if (keep(0)) return 0;
     await store.saveField({ ...t, index: 0, text: answer.short, origin: "ai" });
     return 1;
@@ -788,7 +793,10 @@ export async function fillFields(t: Target, opts: { replaceAi?: boolean } = {}):
   // resolveTarget hat die Fragen des Studienmaterials bereits angehängt – gleiche Zählung wie die Felder
   // Neu erzeugen, wenn ein Feld leer ist oder (ältere Felder) noch keine Zusatzantworten hat
   const indices = target.item.questions.map((_, i) => i);
-  if (indices.every((i) => keep(i) && fieldAt(i)?.extras !== undefined)) return 0;
+  const material = target.item.material;
+  const paraAt = (i: number) => materialParagraphAt(material, indices.length, i);
+  const complete = (i: number) => keep(i) && fieldAt(i)?.extras !== undefined && (!paraAt(i) || fieldAt(i)?.keyPhrases !== undefined);
+  if (indices.every(complete)) return 0;
   const refs = await referenceTexts(target.item);
   let res: Awaited<ReturnType<typeof generateFieldAnswers>>;
   try {
@@ -800,17 +808,44 @@ export async function fillFields(t: Target, opts: { replaceAi?: boolean } = {}):
   }
   for (const i of indices) {
     const extras = res.extras[i] ?? [];
+    const para = paraAt(i);
+    const keyPhrases = para ? (res.phrases[i] ?? []) : undefined;
     const f = fieldAt(i);
+    if (para && (!f || f.keyPhrases === undefined || !keep(i))) {
+      const key = para.p.number || String(para.j + 1);
+      await markAnswerPhrases(t.weekId, `cbs:${target.item.position}:${key}`, para.p.text, keyPhrases ?? []);
+    }
     if (keep(i)) {
-      // Eigene bzw. vorhandene Antwort bleibt – nur die Zusatzantworten ergänzen
-      if (f && f.extras === undefined) await store.saveField({ ...t, index: i, text: f.text, origin: f.origin, extras });
+      // Eigene bzw. vorhandene Antwort bleibt – nur Zusatzantworten und Antwortstellen ergänzen
+      if (f && (f.extras === undefined || (para && f.keyPhrases === undefined))) {
+        await store.saveField({ ...t, index: i, text: f.text, origin: f.origin, extras: f.extras ?? extras, keyPhrases });
+      }
       continue;
     }
     if (!res.answers[i] && !extras.length) continue;
-    await store.saveField({ ...t, index: i, text: res.answers[i], origin: "ai", extras });
+    await store.saveField({ ...t, index: i, text: res.answers[i], origin: "ai", extras, keyPhrases });
     if (res.answers[i]) filled++;
   }
   return filled;
+}
+
+/**
+ * Markiert die Stellen im Absatz, an denen die kurze Antwort steht (gelb, wie der Textmarker).
+ * Frühere automatische Markierungen im Block werden ersetzt, eigene Markierungen bleiben unangetastet.
+ */
+async function markAnswerPhrases(weekId: string, block: string, text: string, phrases: string[]) {
+  const all = await store.listHighlights(weekId);
+  const inBlock = all.filter((h) => h.block === block);
+  const oldAuto = inBlock.filter((h) => h.auto).map((h) => h.id);
+  if (oldAuto.length) await store.deleteHighlights(oldAuto);
+  const taken = inBlock.filter((h) => !h.auto).map((h) => [h.start, h.end]);
+  for (const phrase of phrases) {
+    const span = findPhrase(text, phrase);
+    if (!span) continue;
+    if (taken.some(([a, b]) => a < span.end && span.start < b)) continue;
+    taken.push([span.start, span.end]);
+    await store.saveHighlight({ weekId, block, ...span, color: "yellow", auto: true });
+  }
 }
 
 /** Weniger und kürzere Verweise für einen zweiten Versuch */

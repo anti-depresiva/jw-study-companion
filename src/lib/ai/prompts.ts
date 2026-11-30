@@ -72,6 +72,7 @@ Erstelle drei klar unterschiedliche Antworten, die sich alle auf genau diese Fra
 - extra_thought: ein zusätzlicher Gedanke (1–2 Sätze), der sich aus dem Absatz ergibt.
 - scripture_answer: kurze Zusatzantwort (20–40 Wörter), die eine ${where} angeführte Bibelstelle nennt und zeigt, was sie zur Frage beiträgt. Steht ${where} keine Bibelstelle, dann "".
 - deeper: kurze Zusatzantwort (20–40 Wörter), die tiefer geht – ein Grund, ein Zusammenhang oder was der Gedanke über Jehova zeigt –, ohne die kurze Antwort zu wiederholen.
+- key_phrases: ${review ? "leere Liste []." : "2–4 Stellen aus dem Absatztext, in denen die Antwort auf die Frage steht – jeweils 2–8 Wörter, buchstabengetreu aus dem Absatz kopiert (gleiche Schreibweise und Satzzeichen, nichts umformulieren). Für den Textmarker."}
 - scriptures: die verwendeten Bibelstellen (nur aus der erlaubten Liste).
 Die Antworten dürfen keine bloßen Umformulierungen voneinander sein.
 
