@@ -360,9 +360,12 @@ export class BrowserStore implements Store {
   }
   saveField(field: Omit<AnswerField, "updatedAt">) {
     return write((db) => {
-      const saved: AnswerField = { ...field, updatedAt: now() };
-      db.fields = db.fields.filter((f) => !(f.targetType === field.targetType && f.targetId === field.targetId && f.index === field.index));
-      if (field.text.trim()) db.fields.push(saved);
+      const same = (f: AnswerField) => f.targetType === field.targetType && f.targetId === field.targetId && f.index === field.index;
+      // Zusatzantworten bleiben erhalten, wenn nur der Text geändert wird
+      const saved: AnswerField = { ...field, extras: field.extras ?? db.fields.find(same)?.extras, updatedAt: now() };
+      if (!saved.extras) delete saved.extras;
+      db.fields = db.fields.filter((f) => !same(f));
+      if (field.text.trim() || saved.extras?.length) db.fields.push(saved);
       return saved;
     });
   }

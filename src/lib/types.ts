@@ -295,5 +295,12 @@ export interface AnswerField {
   index: number;
   text: string;
   origin: "ai" | "user";
+  /** Kurze Zusatzantworten zur Frage (Arbeitsheft): mit Bibelstelle, tiefer gehend, weitere */
+  extras?: FieldExtra[];
   updatedAt: string;
+}
+
+export interface FieldExtra {
+  label: string;
+  text: string;
 }

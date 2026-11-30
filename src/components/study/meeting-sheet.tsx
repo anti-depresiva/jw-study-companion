@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   CheckCircle2,
   ChevronRight,
@@ -19,6 +19,7 @@ import { itemHref, paragraphHref } from "@/lib/routes";
 import type { WeekData } from "@/lib/study/load";
 import type {
   AnswerField,
+  FieldExtra,
   AnswerSet,
   TargetType,
   WorkbookItem,
@@ -281,13 +282,15 @@ function ItemBlock({
     placed.add(i);
     const f = fieldOf(data.fields, "workbook_item", item.id, i);
     return (
-      <AnswerBox
-        key={`box-${i}`}
-        target={target}
-        index={i}
-        initial={f?.text ?? ""}
-        origin={f?.origin ?? null}
-      />
+      <Fragment key={`box-${i}`}>
+        <AnswerBox
+          target={target}
+          index={i}
+          initial={f?.text ?? ""}
+          origin={f?.origin ?? null}
+        />
+        <ExtraList items={f?.extras} />
+      </Fragment>
     );
   };
 
@@ -523,16 +526,25 @@ export function MeetingSheet({
 
 /** Kurze Zusatzantworten unter dem Wachtturm-Feld: mit Bibelstelle und tiefer gehend. */
 function ExtraAnswers({ answer }: { answer: AnswerSet | undefined }) {
-  const extras = [
-    ["Mit Bibelstelle", answer?.scriptureAnswer],
-    ["Tiefer gehend", answer?.deeper],
-  ].filter((x): x is [string, string] => Boolean(x[1]?.trim()));
+  return (
+    <ExtraList
+      items={[
+        { label: "Mit Bibelstelle", text: answer?.scriptureAnswer ?? "" },
+        { label: "Tiefer gehend", text: answer?.deeper ?? "" },
+      ]}
+    />
+  );
+}
+
+/** Liste kurzer Zusatzantworten (Wachtturm und Arbeitsheft). */
+function ExtraList({ items }: { items: FieldExtra[] | undefined }) {
+  const extras = (items ?? []).filter((x) => x.text.trim());
   if (!extras.length) return null;
   return (
     <div className="mb-3 space-y-1.5">
-      {extras.map(([label, text]) => (
+      {extras.map(({ label, text }, k) => (
         <div
-          key={label}
+          key={k}
           className="rounded-md border bg-surface px-3 py-2"
         >
           <p className="text-[0.7rem] font-semibold tracking-wide text-brand-mid uppercase">
@@ -628,12 +640,15 @@ function MaterialBlock({
   const box = (i: number) => {
     const f = fieldOf(fields, "workbook_item", item.id, i);
     return (
-      <AnswerBox
-        target={target}
-        index={i}
-        initial={f?.text ?? ""}
-        origin={f?.origin ?? null}
-      />
+      <>
+        <AnswerBox
+          target={target}
+          index={i}
+          initial={f?.text ?? ""}
+          origin={f?.origin ?? null}
+        />
+        <ExtraList items={f?.extras} />
+      </>
     );
   };
   return (

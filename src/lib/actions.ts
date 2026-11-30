@@ -768,7 +768,11 @@ export async function fillFields(t: Target, opts: { replaceAi?: boolean } = {}):
   const settings = await withAi();
   const target = await resolveTarget(store, t.weekId, t.targetType, t.targetId);
   const existing = (await store.listFields(t.weekId)).filter((f) => f.targetType === t.targetType && f.targetId === t.targetId);
-  const keep = (i: number) => existing.some((f) => f.index === i && (f.origin === "user" || !opts.replaceAi));
+  const fieldAt = (i: number) => existing.find((f) => f.index === i);
+  const keep = (i: number) => {
+    const f = fieldAt(i);
+    return Boolean(f?.text.trim() && (f.origin === "user" || !opts.replaceAi));
+  };
   let filled = 0;
 
   if (target.type === "paragraph") {
@@ -782,21 +786,29 @@ export async function fillFields(t: Target, opts: { replaceAi?: boolean } = {}):
   }
 
   // resolveTarget hat die Fragen des Studienmaterials bereits angehängt – gleiche Zählung wie die Felder
-  const open = target.item.questions.map((_, i) => i).filter((i) => !keep(i));
-  if (open.length === 0) return 0;
+  // Neu erzeugen, wenn ein Feld leer ist oder (ältere Felder) noch keine Zusatzantworten hat
+  const indices = target.item.questions.map((_, i) => i);
+  if (indices.every((i) => keep(i) && fieldAt(i)?.extras !== undefined)) return 0;
   const refs = await referenceTexts(target.item);
-  let answers: string[];
+  let res: Awaited<ReturnType<typeof generateFieldAnswers>>;
   try {
-    ({ answers } = await generateFieldAnswers(target, settings, refs));
+    res = await generateFieldAnswers(target, settings, refs);
   } catch (err) {
     // Ungültige Anfrage (400, z. B. zu viel Text): einmal mit weniger Verweisen versuchen
     if (!(err instanceof Anthropic.BadRequestError) || refs.length === 0) throw err;
-    ({ answers } = await generateFieldAnswers(target, settings, shrinkRefs(refs)));
+    res = await generateFieldAnswers(target, settings, shrinkRefs(refs));
   }
-  for (const i of open) {
-    if (!answers[i]) continue;
-    await store.saveField({ ...t, index: i, text: answers[i], origin: "ai" });
-    filled++;
+  for (const i of indices) {
+    const extras = res.extras[i] ?? [];
+    const f = fieldAt(i);
+    if (keep(i)) {
+      // Eigene bzw. vorhandene Antwort bleibt – nur die Zusatzantworten ergänzen
+      if (f && f.extras === undefined) await store.saveField({ ...t, index: i, text: f.text, origin: f.origin, extras });
+      continue;
+    }
+    if (!res.answers[i] && !extras.length) continue;
+    await store.saveField({ ...t, index: i, text: res.answers[i], origin: "ai", extras });
+    if (res.answers[i]) filled++;
   }
   return filled;
 }
